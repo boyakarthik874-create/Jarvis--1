@@ -1206,6 +1206,37 @@
           return;
         }
 
+        // Contact Lookup / Phone Number commands
+        const numQuery = input.match(/(?:give me|what(?:'s| is)|show|find|get)?\s*(?:the\s+)?(?:phone\s*)?(?:number|contact|info)?\s*(?:of|for)?\s*(.+?)\s*(?:phone\s*)?number\??$/i)
+          || input.match(/^(?:find contact|search contact|lookup|contact info(?: for)?)\s+(.+)$/i);
+        if (numQuery && !/^(my|your|a|the)$/i.test(numQuery[1].trim())) {
+          const rawName = numQuery[1]
+            .replace(/^(the|my|give me|what is|what's|find|get|show)\s+/i, "")
+            .replace(/'s$/i, "")
+            .trim();
+          if (rawName.length >= 2) {
+            const q = rawName.toLowerCase();
+            const matches = contacts.filter(c =>
+              c.name.toLowerCase().includes(q) ||
+              q.split(/\s+/).every(tok => tok.length > 1 && c.name.toLowerCase().includes(tok))
+            );
+            if (matches.length) {
+              const shown = matches.slice(0, 5).map(c => `${c.name}: ${c.phone}`).join(" | ");
+              addTelemetry(`Contact match: ${matches.length} found for "${rawName}"`);
+              reply(`Here ${matches.length === 1 ? "is" : "are"} the matching number${matches.length === 1 ? "" : "s"}: ${shown}`);
+            } else {
+              reply(`I couldn't find a contact matching "${rawName}" in your ${contacts.length} loaded contacts, sir.`);
+            }
+            return;
+          }
+        }
+        if (/^(?:contact list|show contacts|list contacts|my contacts)$/i.test(low)) {
+          if (!contacts.length) { reply("No contacts are loaded yet, sir."); return; }
+          const preview = contacts.slice(0, 12).map(c => `${c.name} (${c.phone})`).join(" | ");
+          reply(`You have ${contacts.length} contacts loaded. First ${Math.min(12, contacts.length)}: ${preview}. Ask for any name's phone number to search.`);
+          return;
+        }
+
         // Apps & Play Store commands
         const installMatch = input.match(/^(?:install|download|get)\s+(?:app\s+)?(.+?)(?:\s+(?:from|on)\s+(?:the\s+)?play\s*store)?$/i);
         if (installMatch) {
