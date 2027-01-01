@@ -1,0 +1,2218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>J.A.R.V.I.S. HUD</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <style>
+    :root {
+      --bg-void: #02060c;
+      --panel-bg: rgba(4, 16, 28, 0.72);
+      --accent: #00e5ff;
+      --accent-soft: rgba(0, 229, 255, 0.14);
+      --accent-border: rgba(0, 229, 255, 0.34);
+      --accent-glow: rgba(0, 229, 255, 0.45);
+      --accent-2: #38bdf8;
+      --text-main: #e6f9ff;
+      --text-dim: #79b8c9;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+    }
+
+    body[data-mode="diagnostic"] {
+      --accent: #22d3ee;
+      --accent-soft: rgba(34, 211, 238, 0.16);
+      --accent-border: rgba(34, 211, 238, 0.42);
+      --accent-glow: rgba(16, 185, 129, 0.42);
+      --accent-2: #34d399;
+      --text-dim: #7dd3c8;
+    }
+
+    body[data-mode="combat"] {
+      --accent: #ff5722;
+      --accent-soft: rgba(255, 87, 34, 0.16);
+      --accent-border: rgba(255, 87, 34, 0.45);
+      --accent-glow: rgba(239, 68, 68, 0.5);
+      --accent-2: #f59e0b;
+      --text-main: #fff1eb;
+      --text-dim: #f3a68e;
+    }
+
+    body[data-mode="stealth"] {
+      --accent: #6366f1;
+      --accent-soft: rgba(99, 102, 241, 0.14);
+      --accent-border: rgba(99, 102, 241, 0.34);
+      --accent-glow: rgba(99, 102, 241, 0.36);
+      --accent-2: #818cf8;
+      --text-main: #eef2ff;
+      --text-dim: #9aa5d6;
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100%;
+      background:
+        radial-gradient(circle at 50% 35%, rgba(0, 120, 160, 0.16) 0%, rgba(2, 6, 12, 0.96) 62%, #010408 100%),
+        var(--bg-void);
+      color: var(--text-main);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      overflow-x: hidden;
+      transition: color 0.35s ease;
+    }
+
+    .hud-grid {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(to right, rgba(0, 229, 255, 0.035) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(0, 229, 255, 0.035) 1px, transparent 1px);
+      background-size: 38px 38px;
+      mask-image: radial-gradient(circle at 50% 45%, black 25%, transparent 90%);
+      z-index: 0;
+    }
+
+    body[data-mode="combat"] .hud-grid {
+      background-image:
+        linear-gradient(to right, rgba(255, 87, 34, 0.045) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 87, 34, 0.045) 1px, transparent 1px);
+    }
+
+    .scanlines {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(255, 255, 255, 0.014) 0px,
+        rgba(255, 255, 255, 0.014) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      z-index: 0;
+    }
+
+    .hud-panel {
+      background: var(--panel-bg);
+      border: 1px solid var(--accent-border);
+      box-shadow:
+        0 0 24px rgba(0, 0, 0, 0.55),
+        inset 0 0 18px var(--accent-soft);
+      backdrop-filter: blur(10px);
+      position: relative;
+      transition: border-color 0.35s ease, box-shadow 0.35s ease;
+    }
+
+    .hud-panel::before,
+    .hud-panel::after {
+      content: "";
+      position: absolute;
+      width: 10px;
+      height: 10px;
+      pointer-events: none;
+      border-color: var(--accent);
+      transition: border-color 0.35s ease;
+    }
+
+    .hud-panel::before {
+      top: -1px;
+      left: -1px;
+      border-top: 2px solid var(--accent);
+      border-left: 2px solid var(--accent);
+    }
+
+    .hud-panel::after {
+      bottom: -1px;
+      right: -1px;
+      border-bottom: 2px solid var(--accent);
+      border-right: 2px solid var(--accent);
+    }
+
+    .accent-text { color: var(--accent); }
+    .dim-text { color: var(--text-dim); }
+    .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+    .mode-btn {
+      border: 1px solid var(--accent-border);
+      color: var(--text-dim);
+      background: transparent;
+      transition: all 0.2s ease;
+    }
+    .mode-btn:hover {
+      background: var(--accent-soft);
+      color: var(--text-main);
+    }
+    .mode-btn.active {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      color: var(--accent);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+
+    .chip-btn {
+      border: 1px solid var(--accent-border);
+      background: rgba(2, 12, 22, 0.7);
+      color: var(--text-main);
+      transition: all 0.18s ease;
+    }
+    .chip-btn:hover {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      box-shadow: 0 0 10px var(--accent-glow);
+      transform: translateY(-1px);
+    }
+
+    .core-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 310px;
+      aspect-ratio: 1 / 1;
+      margin: 0 auto;
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .custom-scroll::-webkit-scrollbar {
+      width: 5px;
+      height: 5px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: rgba(0, 0, 0, 0.25);
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: var(--accent-border);
+      border-radius: 999px;
+    }
+
+    input[type="range"].hud-slider {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 4px;
+      background: rgba(255, 255, 255, 0.12);
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"].hud-slider::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 10px var(--accent-glow);
+      cursor: pointer;
+      border: 2px solid #02060c;
+    }
+
+    .msg-user {
+      border-right: 2px solid var(--accent-2);
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .msg-jarvis {
+      border-left: 2px solid var(--accent);
+      background: var(--accent-soft);
+    }
+
+    @keyframes pulseDot {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.45; transform: scale(0.85); }
+    }
+    .pulse-dot {
+      animation: pulseDot 1.6s ease-in-out infinite;
+    }
+
+    .toggle-pill {
+      width: 38px;
+      height: 20px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12);
+      border: 1px solid var(--accent-border);
+      position: relative;
+      transition: all 0.2s ease;
+      flex-shrink: 0;
+    }
+    .toggle-pill.on {
+      background: var(--accent-soft);
+      border-color: var(--accent);
+      box-shadow: 0 0 8px var(--accent-glow);
+    }
+    .toggle-pill::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: var(--text-dim);
+      transition: transform 0.2s ease, background 0.2s ease;
+    }
+    .toggle-pill.on::after {
+      transform: translateX(18px);
+      background: var(--accent);
+    }
+
+    @media (max-width: 640px) {
+      .core-wrap { max-width: 240px; }
+    }
+  </style>
+</head>
+<body data-mode="standby" class="relative min-h-screen">
+  <div class="hud-grid"></div>
+  <div class="scanlines"></div>
+  <canvas id="bgParticles" class="fixed inset-0 w-full h-full pointer-events-none z-0 opacity-60"></canvas>
+
+  <!-- Toast Container -->
+  <div id="toast" class="fixed bottom-4 right-4 z-50 hidden px-4 py-2.5 rounded-lg hud-panel text-xs mono accent-text shadow-xl"></div>
+
+  <!-- Incoming / Active Phone Call HUD Banner -->
+  <div id="callBanner" class="fixed top-4 left-1/2 -translate-x-1/2 z-50 hidden w-[92%] max-w-md hud-panel rounded-xl p-3.5 shadow-2xl">
+    <div class="flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span id="callDot" class="inline-block w-3 h-3 rounded-full pulse-dot shrink-0" style="background: var(--accent);"></span>
+        <div class="min-w-0">
+          <div id="callStateLabel" class="text-[9px] mono tracking-[0.2em] accent-text uppercase">INCOMING CALL</div>
+          <div id="callPartyLabel" class="text-sm font-semibold truncate">Pepper Potts</div>
+          <div id="callMetaLabel" class="text-[10px] mono dim-text">+1 (212) 555-0142</div>
+        </div>
+      </div>
+      <div id="callTimer" class="mono text-sm accent-text font-semibold hidden">00:00</div>
+    </div>
+    <div id="callIncomingBtns" class="grid grid-cols-2 gap-2 mt-3">
+      <button type="button" id="answerCallBtn" class="rounded-lg py-1.5 text-xs mono font-semibold bg-emerald-500/20 border border-emerald-400 text-emerald-300 hover:bg-emerald-500/30 transition">ANSWER</button>
+      <button type="button" id="declineCallBtn" class="rounded-lg py-1.5 text-xs mono font-semibold bg-red-500/20 border border-red-400 text-red-300 hover:bg-red-500/30 transition">DECLINE</button>
+    </div>
+    <div id="callActiveBtns" class="hidden grid-cols-3 gap-2 mt-3">
+      <button type="button" id="callMuteBtn" class="chip-btn rounded-lg py-1.5 text-[10px] mono">MUTE</button>
+      <button type="button" id="callSpeakerBtn" class="chip-btn rounded-lg py-1.5 text-[10px] mono">SPEAKER</button>
+      <button type="button" id="hangupCallBtn" class="rounded-lg py-1.5 text-[10px] mono font-semibold bg-red-500/20 border border-red-400 text-red-300 hover:bg-red-500/30 transition">END</button>
+    </div>
+  </div>
+
+  <!-- Command Directory Modal -->
+  <div id="cmdModal" class="fixed inset-0 z-50 hidden items-center justify-center bg-black/75 backdrop-blur-sm p-3">
+    <div class="hud-panel rounded-xl w-full max-w-2xl max-h-[82vh] flex flex-col p-4">
+      <div class="flex items-center justify-between mb-3">
+        <div>
+          <h2 class="text-sm font-bold tracking-[0.2em] accent-text mono">ALL J.A.R.V.I.S. COMMANDS</h2>
+          <p class="text-[10px] mono dim-text mt-0.5">Click any command to execute • <span class="accent-text">OVERRIDE UNLOCKED</span></p>
+        </div>
+        <button id="closeCmdModal" class="mode-btn rounded-md px-2.5 py-1 text-[10px] mono">CLOSE</button>
+      </div>
+      <div id="cmdModalBody" class="custom-scroll overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2.5 pr-1"></div>
+    </div>
+  </div>
+
+  <div class="relative z-10 max-w-xl mx-auto px-3 sm:px-4 py-3 sm:py-4 flex flex-col gap-3 min-h-screen">
+    <!-- Top HUD Bar -->
+    <header class="hud-panel rounded-xl px-3 sm:px-4 py-2.5 flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <span class="inline-block w-2.5 h-2.5 rounded-full pulse-dot" style="background: var(--accent); box-shadow: 0 0 10px var(--accent-glow);"></span>
+        <div class="min-w-0">
+          <h1 class="text-sm sm:text-base font-bold tracking-[0.22em] accent-text leading-none">J.A.R.V.I.S.</h1>
+          
+        </div>
+      </div>
+
+      <!-- Mode Pills -->
+      <div class="flex items-center gap-1.5 flex-wrap">
+        <button class="mode-btn active rounded-md px-2.5 py-1 text-[10px] sm:text-[11px] mono tracking-wider" data-mode-btn="standby">STANDBY</button>
+        <button class="mode-btn rounded-md px-2.5 py-1 text-[10px] sm:text-[11px] mono tracking-wider" data-mode-btn="diagnostic">DIAGNOSTIC</button>
+        <button class="mode-btn rounded-md px-2.5 py-1 text-[10px] sm:text-[11px] mono tracking-wider" data-mode-btn="combat">COMBAT</button>
+        <button class="mode-btn rounded-md px-2.5 py-1 text-[10px] sm:text-[11px] mono tracking-wider" data-mode-btn="stealth">STEALTH</button>
+      </div>
+
+      <!-- Clock & Audio Toggles -->
+      <div class="flex items-center gap-2">
+        <span id="liveClock" class="mono text-[11px] sm:text-xs accent-text tracking-wider hidden sm:inline">--:--:--</span>
+        <button id="sfxToggle" title="Toggle HUD sound effects" class="mode-btn active rounded-md px-2 py-1 text-[10px] mono flex items-center gap-1">
+          <span>SFX</span>
+          <span id="sfxState">ON</span>
+        </button>
+        <button id="voiceToggle" title="Toggle spoken voice replies" class="mode-btn active rounded-md px-2 py-1 text-[10px] mono flex items-center gap-1">
+          <span>VOICE</span>
+          <span id="voiceState">ON</span>
+        </button>
+        <button id="cmdListBtn" title="View all commands" class="mode-btn rounded-md px-2 py-1 text-[10px] mono">CMDS</button>
+      </div>
+    </header>
+
+    <!-- Main 3-Column HUD Grid -->
+    <main class="flex flex-col gap-3 sm:gap-4 flex-1 w-full max-w-xl mx-auto">
+      <!-- CENTER COLUMN: Arc Core + Command Console -->
+      <section class="flex flex-col gap-3 w-full">
+        <!-- Holographic Core Card -->
+        <div class="hud-panel rounded-xl p-4 flex flex-col items-center">
+          <div class="w-full flex items-center justify-between text-[10px] mono dim-text mb-1">
+            <span>NEURAL MATRIX: <strong class="accent-text" id="coreStatusLabel">ONLINE</strong></span>
+            <span>LATENCY: <strong class="accent-text" id="latencyVal">4ms</strong></span>
+          </div>
+
+          <div id="coreTrigger" class="core-wrap" title="Click to ping J.A.R.V.I.S.">
+            <canvas id="arcCanvas" class="w-full h-full block"></canvas>
+            <div class="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <span id="coreCenterText" class="mono text-[10px] sm:text-[11px] font-bold tracking-[0.18em] accent-text">J.A.R.V.I.S.</span>
+              <span id="coreSubText" class="mono text-[9px] dim-text tracking-widest mt-0.5">TAP CORE</span>
+            </div>
+          </div>
+
+          <!-- Compact System Status Strip (included inside Box 2) -->
+          <div id="hudStatusStrip" class="w-full grid grid-cols-4 gap-1.5 mt-2 mb-1">
+            <div class="bg-black/35 border border-[var(--accent-border)] rounded-lg py-1 px-1.5 text-center">
+              <div class="text-[8px] mono dim-text uppercase">Power</div>
+              <div id="statPower" class="text-[11px] font-semibold mono accent-text">100%</div>
+            </div>
+            <div class="bg-black/35 border border-[var(--accent-border)] rounded-lg py-1 px-1.5 text-center">
+              <div class="text-[8px] mono dim-text uppercase">Systems</div>
+              <div id="statSystems" class="text-[11px] font-semibold mono accent-text">5/5</div>
+            </div>
+            <div class="bg-black/35 border border-[var(--accent-border)] rounded-lg py-1 px-1.5 text-center">
+              <div class="text-[8px] mono dim-text uppercase">Contacts</div>
+              <div id="statContacts" class="text-[11px] font-semibold mono accent-text">4</div>
+            </div>
+            <div class="bg-black/35 border border-[var(--accent-border)] rounded-lg py-1 px-1.5 text-center">
+              <div class="text-[8px] mono dim-text uppercase">Voice</div>
+              <div id="statVoice" class="text-[11px] font-semibold mono accent-text">ON</div>
+            </div>
+          </div>
+
+          <!-- Voice Synthesis Controls -->
+          <div class="w-full mt-2 mb-1.5 flex flex-wrap items-center justify-center gap-2 bg-black/35 border border-[var(--accent-border)] rounded-lg px-2.5 py-1.5">
+            <span class="text-[9px] mono dim-text uppercase tracking-wider">Voice</span>
+            <select id="voiceSelect" title="Choose J.A.R.V.I.S. voice" class="bg-black/60 border border-[var(--accent-border)] text-[10px] mono accent-text rounded px-1.5 py-0.5 outline-none max-w-[170px] truncate">
+              <option value="">Auto (British / English)</option>
+            </select>
+            <label class="flex items-center gap-1 text-[9px] mono dim-text">
+              <span>Rate</span>
+              <input id="voiceRate" type="range" min="0.8" max="1.25" step="0.05" value="1.0" class="hud-slider w-14" />
+            </label>
+            <label class="flex items-center gap-1 text-[9px] mono dim-text">
+              <span>Pitch</span>
+              <input id="voicePitch" type="range" min="0.7" max="1.2" step="0.05" value="0.92" class="hud-slider w-14" />
+            </label>
+            <button type="button" id="testVoiceBtn" class="chip-btn rounded px-2 py-0.5 text-[9px] mono accent-text uppercase">Test Voice</button>
+          </div>
+
+          <!-- Quick Commands -->
+          <div class="w-full flex flex-wrap justify-center gap-1.5 mt-2">
+            <button class="chip-btn rounded-full px-2.5 py-1 text-[10px] mono" data-cmd="Run full diagnostics">Run diagnostics</button>
+            <button class="chip-btn rounded-full px-2.5 py-1 text-[10px] mono" data-cmd="Suit status report">Suit status</button>
+            <button class="chip-btn rounded-full px-2.5 py-1 text-[10px] mono" data-cmd="House party protocol">House party</button>
+            <button class="chip-btn rounded-full px-2.5 py-1 text-[10px] mono" data-cmd="Switch to combat mode">Combat mode</button>
+            <button class="chip-btn rounded-full px-2.5 py-1 text-[10px] mono" data-cmd="What time is it?">Time & date</button>
+            <button class="chip-btn rounded-full px-2.5 py-1 text-[10px] mono" data-cmd="Tell me a joke">Joke</button>
+          </div>
+        </div>
+
+        <!-- Conversational Console -->
+        <div class="hud-panel rounded-xl p-3.5 flex flex-col gap-2.5">
+          <div class="flex items-center justify-between">
+            <h2 class="text-[11px] mono tracking-[0.18em] accent-text uppercase">Command Console</h2>
+            <button id="clearChatBtn" class="text-[10px] mono dim-text hover:text-[var(--accent)] transition">CLEAR LOG</button>
+          </div>
+
+          <div id="chatLog" class="custom-scroll h-56 sm:h-64 overflow-y-auto flex flex-col gap-2 pr-1"></div>
+
+          <form id="cmdForm" class="flex items-center gap-2">
+            <button type="button" id="micBtn" title="Voice input (Speech Recognition)" class="chip-btn rounded-lg p-2.5 flex items-center justify-center shrink-0">
+              <svg class="w-4 h-4 accent-text" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"/>
+                <path d="M19 10v2a7 7 0 0 1-14 0v-2"/>
+                <line x1="12" x2="12" y1="19" y2="22"/>
+              </svg>
+            </button>
+            <input
+              id="cmdInput"
+              type="text"
+              autocomplete="off"
+              placeholder="Ask J.A.R.V.I.S. (e.g. 'set timer 30s', 'calculate 128*6', 'add task ...')"
+              class="flex-1 min-w-0 bg-black/50 border border-[var(--accent-border)] rounded-lg px-3 py-2 text-xs sm:text-sm text-[var(--text-main)] placeholder-[var(--text-dim)] outline-none focus:border-[var(--accent)]"
+            />
+            <button type="submit" class="chip-btn rounded-lg px-3.5 py-2 text-xs mono font-semibold accent-text shrink-0">SEND</button>
+          </form>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script>
+    (() => {
+      // ---------- STATE ----------
+      const STORAGE_KEY = "jarvis_hud_state_v1";
+
+      const defaultSubsystems = [
+        { id: "repulsors", name: "Repulsors", on: true, draw: 18 },
+        { id: "flight", name: "Flight Stabilizers", on: true, draw: 16 },
+        { id: "targeting", name: "Targeting AI", on: true, draw: 10 },
+        { id: "shields", name: "Energy Shield Matrix", on: true, draw: 14 },
+        { id: "comms", name: "Satellite Comms", on: true, draw: 6 }
+      ];
+
+      const defaultContacts = [
+        { name: "Pepper Potts", phone: "+1-212-555-0142" },
+        { name: "Rhodey", phone: "+1-212-555-0198" },
+        { name: "Happy Hogan", phone: "+1-212-555-0175" },
+        { name: "Peter Parker", phone: "+1-718-555-0113" }
+      ];
+
+      let callState = {
+        status: "idle", // idle | incoming | outgoing | active
+        party: "",
+        phone: "",
+        seconds: 0,
+        muted: false,
+        speaker: true,
+        directDial: true
+      };
+      let callTimerInt = null;
+      let ringInt = null;
+
+      const defaultTasks = [
+        { id: "t1", text: "Calibrate Mark LXXXV arc output", done: false },
+        { id: "t2", text: "Review perimeter scan", done: false }
+      ];
+
+      let contacts = defaultContacts.map(c => ({ ...c }));
+
+      let state = {
+        mode: "standby",
+        armor: "LXXXV",
+        overdrive: 100,
+        sfx: true,
+        voice: true,
+        voiceURI: "",
+        voiceRate: 1.0,
+        voicePitch: 0.92,
+        speaking: false,
+        listening: false,
+        subsystems: defaultSubsystems.map(s => ({ ...s })),
+        tasks: defaultTasks.map(t => ({ ...t })),
+        timerSec: 0,
+        timerRunning: false
+      };
+
+      // Safe load from localStorage
+      try {
+        const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "null");
+        if (saved && typeof saved === "object") {
+          if (saved.mode) state.mode = saved.mode;
+          if (saved.armor) state.armor = saved.armor;
+          if (typeof saved.overdrive === "number") state.overdrive = saved.overdrive;
+          if (typeof saved.voice === "boolean") state.voice = saved.voice;
+          if (typeof saved.voiceURI === "string") state.voiceURI = saved.voiceURI;
+          if (typeof saved.voiceRate === "number") state.voiceRate = saved.voiceRate;
+          if (typeof saved.voicePitch === "number") state.voicePitch = saved.voicePitch;
+          if (Array.isArray(saved.tasks)) state.tasks = saved.tasks;
+          if (Array.isArray(saved.subsystems)) state.subsystems = saved.subsystems;
+          if (Array.isArray(saved.contacts) && saved.contacts.length) contacts = saved.contacts;
+        }
+      } catch (e) {}
+
+      function saveState() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            mode: state.mode,
+            armor: state.armor,
+            overdrive: state.overdrive,
+            voice: state.voice,
+            voiceURI: state.voiceURI,
+            voiceRate: state.voiceRate,
+            voicePitch: state.voicePitch,
+            tasks: state.tasks,
+            subsystems: state.subsystems,
+            contacts
+          }));
+        } catch (e) {}
+      }
+
+      // ---------- AUDIO SYNTH (Web Audio API) ----------
+      let audioCtx = null;
+      function ensureAudio() {
+        if (!audioCtx) {
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (AC) audioCtx = new AC();
+        }
+        if (audioCtx && audioCtx.state === "suspended") {
+          audioCtx.resume().catch(() => {});
+        }
+      }
+
+      function playTone(type = "click") {
+        if (!state.sfx) return;
+        ensureAudio();
+        if (!audioCtx) return;
+
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+
+        if (type === "click") {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(760, now);
+          osc.frequency.exponentialRampToValueAtTime(1180, now + 0.05);
+          gain.gain.setValueAtTime(0.05, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.08);
+          osc.start(now);
+          osc.stop(now + 0.08);
+        } else if (type === "reply") {
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.exponentialRampToValueAtTime(880, now + 0.09);
+          gain.gain.setValueAtTime(0.045, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+          osc.start(now);
+          osc.stop(now + 0.14);
+        } else if (type === "alert") {
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(420, now);
+          osc.frequency.setValueAtTime(320, now + 0.09);
+          gain.gain.setValueAtTime(0.05, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+          osc.start(now);
+          osc.stop(now + 0.22);
+        } else if (type === "timer") {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(880, now);
+          osc.frequency.setValueAtTime(1174, now + 0.12);
+          osc.frequency.setValueAtTime(1320, now + 0.24);
+          gain.gain.setValueAtTime(0.07, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          osc.start(now);
+          osc.stop(now + 0.42);
+        } else if (type === "powerup") {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.exponentialRampToValueAtTime(980, now + 0.26);
+          gain.gain.setValueAtTime(0.055, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.3);
+          osc.start(now);
+          osc.stop(now + 0.3);
+        }
+      }
+
+      function pickJarvisVoice(voices) {
+        if (!voices || !voices.length) return null;
+        if (state.voiceURI) {
+          const exact = voices.find(v => v.voiceURI === state.voiceURI);
+          if (exact) return exact;
+        }
+        const preferred = [
+          /Google UK English Male/i,
+          /Daniel/i,
+          /George/i,
+          /Oliver/i,
+          /Arthur/i,
+          /Ryan/i,
+          /Libby|Serena|Kate/i
+        ];
+        for (const rx of preferred) {
+          const match = voices.find(v => rx.test(v.name) && /en/i.test(v.lang));
+          if (match) return match;
+        }
+        return voices.find(v => /en-GB/i.test(v.lang)) || voices.find(v => /^en/i.test(v.lang)) || voices[0];
+      }
+
+      function populateVoices() {
+        const sel = el("voiceSelect");
+        if (!sel || !("speechSynthesis" in window)) return;
+        const voices = window.speechSynthesis.getVoices();
+        const enVoices = voices.filter(v => /^en/i.test(v.lang));
+        const list = enVoices.length ? enVoices : voices;
+        if (!list.length) return;
+        const prev = state.voiceURI;
+        sel.innerHTML = `<option value="">Auto (J.A.R.V.I.S. Preset)</option>` +
+          list.map(v => `<option value="${escapeHtml(v.voiceURI)}">${escapeHtml(v.name)} (${escapeHtml(v.lang)})</option>`).join("");
+        sel.value = prev || "";
+      }
+
+      function speak(text) {
+        if (!state.voice) return;
+        // Native Android TextToSpeech bridge (fixes silent WebView on Android!)
+        if (window.JarvisAndroid && typeof window.JarvisAndroid.speak === "function") {
+          try {
+            state.speaking = true;
+            el("coreSubText").textContent = "SPEAKING...";
+            el("coreStatusLabel").textContent = "VOCALIZING";
+            window.JarvisAndroid.speak(String(text), Number(state.voiceRate || 1.0), Number(state.voicePitch || 0.92));
+            const estMs = Math.min(9000, Math.max(1200, String(text).length * 65));
+            setTimeout(() => {
+              state.speaking = false;
+              el("coreSubText").textContent = "TAP CORE";
+              el("coreStatusLabel").textContent = state.mode.toUpperCase();
+            }, estMs);
+            return;
+          } catch (e) {}
+        }
+        if (!("speechSynthesis" in window)) return;
+        try {
+          window.speechSynthesis.cancel();
+          const utter = new SpeechSynthesisUtterance(text);
+          utter.rate = state.voiceRate || 1.0;
+          utter.pitch = state.voicePitch || 0.92;
+          const voices = window.speechSynthesis.getVoices();
+          const chosen = pickJarvisVoice(voices);
+          if (chosen) utter.voice = chosen;
+          utter.onstart = () => {
+            state.speaking = true;
+            el("coreSubText").textContent = "SPEAKING...";
+            el("coreStatusLabel").textContent = "VOCALIZING";
+          };
+          const doneSpeaking = () => {
+            state.speaking = false;
+            el("coreSubText").textContent = "TAP CORE";
+            el("coreStatusLabel").textContent = state.mode.toUpperCase();
+          };
+          utter.onend = doneSpeaking;
+          utter.onerror = doneSpeaking;
+          window.speechSynthesis.speak(utter);
+        } catch (e) {}
+      }
+
+      // ---------- DOM HELPERS ----------
+      const el = id => document.getElementById(id);
+
+      let toastTimer = null;
+      function showToast(msg) {
+        const t = el("toast");
+        t.textContent = msg;
+        t.classList.remove("hidden");
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => t.classList.add("hidden"), 2800);
+      }
+
+      function addTelemetry(msg) {
+        const box = el("telemetryLog");
+        if (!box) return;
+        const now = new Date();
+        const ts = now.toTimeString().slice(0, 8);
+        const line = document.createElement("div");
+        line.innerHTML = `<span class="opacity-60">[${ts}]</span> <span>${escapeHtml(msg)}</span>`;
+        box.prepend(line);
+        while (box.children.length > 40) box.removeChild(box.lastChild);
+      }
+
+      function escapeHtml(str) {
+        return String(str).replace(/[&<>"']/g, m => ({
+          "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+        }[m]));
+      }
+
+      function addChat(sender, text) {
+        const log = el("chatLog");
+        const div = document.createElement("div");
+        div.className = `rounded-lg px-3 py-2 text-xs sm:text-[13px] leading-relaxed ${
+          sender === "user" ? "msg-user self-end max-w-[88%]" : "msg-jarvis self-start max-w-[92%]"
+        }`;
+        const label = sender === "user" ? "YOU" : "J.A.R.V.I.S.";
+        div.innerHTML = `<div class="text-[9px] mono tracking-widest opacity-70 mb-0.5">${label}</div><div>${escapeHtml(text)}</div>`;
+        log.appendChild(div);
+        log.scrollTop = log.scrollHeight;
+      }
+
+      // ---------- RENDERING ----------
+      function getModeAccent() {
+        const styles = getComputedStyle(document.body);
+        return {
+          accent: styles.getPropertyValue("--accent").trim() || "#00e5ff",
+          accent2: styles.getPropertyValue("--accent-2").trim() || "#38bdf8"
+        };
+      }
+
+      function renderMetrics() {
+        const onlineCountMini = state.subsystems.filter(s => s.on).length;
+        if (el("statPower")) el("statPower").textContent = state.overdrive + "%";
+        if (el("statSystems")) el("statSystems").textContent = onlineCountMini + "/" + state.subsystems.length;
+        if (el("statContacts")) el("statContacts").textContent = contacts.length;
+        if (el("statVoice")) el("statVoice").textContent = state.voice ? "ON" : "OFF";
+        if (!el("powerOutput")) return;
+        const activeDraw = state.subsystems.reduce((sum, s) => sum + (s.on ? s.draw : 0), 0);
+        const scaledDraw = Math.min(100, Math.round(activeDraw * (state.overdrive / 100)));
+        const temp = Math.round(2100 + state.overdrive * 10.4 + activeDraw * 6);
+        const onlineCount = state.subsystems.filter(s => s.on).length;
+        const integrity = Math.round((onlineCount / state.subsystems.length) * 100);
+
+        el("powerOutput").textContent = state.overdrive;
+        el("overdriveLabel").textContent = state.overdrive;
+        el("coreTemp").textContent = temp.toLocaleString();
+        el("powerDraw").textContent = scaledDraw;
+        el("integrityVal").textContent = integrity;
+        if (el("armorLabel")) el("armorLabel").textContent = state.armor;
+        el("armorSelect").value = state.armor;
+        el("overdriveSlider").value = state.overdrive;
+      }
+
+      function renderSubsystems() {
+        const container = el("subsystemList");
+        if (!container) return;
+        container.innerHTML = state.subsystems.map(s => `
+          <div class="flex items-center justify-between gap-2 bg-black/30 border border-[var(--accent-border)] rounded-lg px-2.5 py-1.5">
+            <div class="min-w-0">
+              <div class="text-xs truncate">${escapeHtml(s.name)}</div>
+              <div class="text-[9px] mono dim-text">${s.on ? "ONLINE" : "OFFLINE"} • ${s.draw}% DRAW</div>
+            </div>
+            <button type="button" class="toggle-pill ${s.on ? "on" : ""}" data-sub-toggle="${s.id}" aria-label="Toggle ${escapeHtml(s.name)}"></button>
+          </div>
+        `).join("");
+
+        container.querySelectorAll("[data-sub-toggle]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-sub-toggle");
+            const sub = state.subsystems.find(x => x.id === id);
+            if (!sub) return;
+            sub.on = !sub.on;
+            playTone("click");
+            addTelemetry(`${sub.name} ${sub.on ? "ONLINE" : "OFFLINE"}`);
+            renderSubsystems();
+            renderMetrics();
+            saveState();
+          });
+        });
+      }
+
+      function renderTasks() {
+        const list = el("taskList");
+        if (!list) return;
+        const done = state.tasks.filter(t => t.done).length;
+        el("taskDoneCount").textContent = done;
+        el("taskTotalCount").textContent = state.tasks.length;
+
+        if (state.tasks.length === 0) {
+          list.innerHTML = `<div class="text-[11px] mono dim-text text-center py-3">No active directives.</div>`;
+          return;
+        }
+
+        list.innerHTML = state.tasks.map(t => `
+          <div class="flex items-center justify-between gap-2 bg-black/30 border border-[var(--accent-border)] rounded-lg px-2.5 py-1.5">
+            <label class="flex items-center gap-2 min-w-0 flex-1 cursor-pointer">
+              <input type="checkbox" ${t.done ? "checked" : ""} data-task-check="${t.id}" class="accent-[var(--accent)] shrink-0" />
+              <span class="text-xs truncate ${t.done ? "line-through opacity-55" : ""}">${escapeHtml(t.text)}</span>
+            </label>
+            <button type="button" data-task-del="${t.id}" class="text-[11px] mono dim-text hover:text-red-400 px-1" title="Remove directive">✕</button>
+          </div>
+        `).join("");
+
+        list.querySelectorAll("[data-task-check]").forEach(chk => {
+          chk.addEventListener("change", () => {
+            const t = state.tasks.find(x => x.id === chk.getAttribute("data-task-check"));
+            if (!t) return;
+            t.done = chk.checked;
+            playTone("click");
+            addTelemetry(`Directive ${t.done ? "completed" : "reopened"}: ${t.text}`);
+            renderTasks();
+            saveState();
+          });
+        });
+
+        list.querySelectorAll("[data-task-del]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const id = btn.getAttribute("data-task-del");
+            state.tasks = state.tasks.filter(x => x.id !== id);
+            playTone("click");
+            renderTasks();
+            saveState();
+          });
+        });
+      }
+
+      function setMode(mode) {
+        if (!["standby", "diagnostic", "combat", "stealth"].includes(mode)) return;
+        state.mode = mode;
+        document.body.setAttribute("data-mode", mode);
+        document.querySelectorAll("[data-mode-btn]").forEach(btn => {
+          btn.classList.toggle("active", btn.getAttribute("data-mode-btn") === mode);
+        });
+        el("coreStatusLabel").textContent = mode.toUpperCase();
+        addTelemetry(`Mode switched -> ${mode.toUpperCase()}`);
+        playTone(mode === "combat" ? "alert" : "powerup");
+        saveState();
+      }
+
+      // ---------- TIMER ----------
+      let timerInterval = null;
+      function updateTimerUI() {
+        if (!el("timerDisplay")) return;
+        const m = Math.floor(state.timerSec / 60);
+        const s = state.timerSec % 60;
+        el("timerDisplay").textContent = `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+        el("timerStatus").textContent = state.timerRunning ? "COUNTING" : (state.timerSec > 0 ? "PAUSED" : "IDLE");
+      }
+
+      function startTimer(seconds) {
+        clearInterval(timerInterval);
+        state.timerSec = Math.max(1, Math.floor(seconds));
+        state.timerRunning = true;
+        updateTimerUI();
+        addTelemetry(`Timer armed: ${state.timerSec}s`);
+        timerInterval = setInterval(() => {
+          state.timerSec -= 1;
+          if (state.timerSec <= 0) {
+            state.timerSec = 0;
+            state.timerRunning = false;
+            clearInterval(timerInterval);
+            playTone("timer");
+            showToast("TIMER COMPLETE — TACTICAL ALERT");
+            reply("Your timer has elapsed, sir.");
+          }
+          updateTimerUI();
+        }, 1000);
+      }
+
+      function stopTimer() {
+        clearInterval(timerInterval);
+        state.timerSec = 0;
+        state.timerRunning = false;
+        updateTimerUI();
+        addTelemetry("Timer disarmed");
+      }
+
+      // ---------- SAFE MATH & CONVERSION ----------
+      function trySafeMath(expr) {
+        const cleaned = expr.toLowerCase()
+          .replace(/^(calculate|calc|compute|what is|solve)\s*/i, "")
+          .replace(/x/g, "*")
+          .replace(/\^/g, "**")
+          .trim();
+        if (!/^[0-9+\-*/().\s*]+$/.test(cleaned) || !/[0-9]/.test(cleaned)) return null;
+        if (!/[+\-*/]/.test(cleaned)) return null;
+        try {
+          const val = Function(`"use strict"; return (${cleaned});`)();
+          if (typeof val === "number" && Number.isFinite(val)) {
+            return `${cleaned} = ${Number(val.toFixed(6))}`;
+          }
+        } catch (e) {}
+        return null;
+      }
+
+      // ---------- COMMAND BRAIN ----------
+      function reply(text) {
+        addChat("jarvis", text);
+        playTone("reply");
+        speak(text);
+      }
+
+      const COMMAND_DIRECTORY = [
+        { group: "Modes", cmds: ["Standby mode", "Diagnostic mode", "Combat mode", "Stealth mode"] },
+        { group: "Protocols", cmds: ["House party protocol", "Clean slate protocol", "Lockdown protocol", "Iron legion protocol", "Reboot systems"] },
+        { group: "Arc Reactor & Armor", cmds: ["Max power", "Normal power", "Set overdrive to 130%", "Switch to Mark VII", "Switch to Mark L", "Switch to Mark XLII", "Switch to Mark LXXXV"] },
+        { group: "Subsystems", cmds: ["All systems on", "All systems off", "Turn off shields", "Turn on shields", "Turn off repulsors", "Turn on repulsors", "Turn off flight", "Turn on targeting"] },
+        { group: "Directives (Tasks)", cmds: ["Add task Check armor plating", "List tasks", "Complete task 1", "Delete task 1", "Clear completed tasks"] },
+        { group: "Phone & Comms", cmds: ["Call Pepper", "Call Rhodey", "Simulate incoming call", "Answer the phone", "Decline call", "Hang up"] },
+        { group: "Apps & Play Store", cmds: ["Install WhatsApp", "Install Instagram", "Install Spotify", "Open YouTube", "Open Play Store"] },
+        { group: "Timers & Audio", cmds: ["Set timer 15s", "Set timer 2m", "Stop timer", "Mute voice", "Unmute voice", "Mute sfx", "Unmute sfx"] },
+        { group: "Utilities & Info", cmds: ["Suit status", "Time and date", "Calculate 256*12", "Convert 100 km to mi", "Convert 30 c to f", "Flip a coin", "Roll a dice", "Tell me a joke", "Stark quote", "Clear log"] },
+        { group: "Override", cmds: ["System override"] }
+      ];
+
+      function playRingPulse() {
+        if (!state.sfx) return;
+        ensureAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+        const o = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        o.type = "sine";
+        o.frequency.setValueAtTime(660, now);
+        o.frequency.setValueAtTime(880, now + 0.14);
+        g.gain.setValueAtTime(0.055, now);
+        g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+        o.connect(g); g.connect(audioCtx.destination);
+        o.start(now); o.stop(now + 0.38);
+      }
+
+      function stopCallTimers() {
+        clearInterval(callTimerInt);
+        clearInterval(ringInt);
+        callTimerInt = null;
+        ringInt = null;
+      }
+
+      function renderCallUI() {
+        const banner = el("callBanner");
+        if (callState.status === "idle") {
+          banner.classList.add("hidden");
+          return;
+        }
+        banner.classList.remove("hidden");
+        el("callPartyLabel").textContent = callState.party || "Unknown Caller";
+        el("callMetaLabel").textContent = callState.phone || "Encrypted Line";
+        const isIncoming = callState.status === "incoming";
+        el("callStateLabel").textContent =
+          callState.status === "incoming" ? "INCOMING CALL" :
+          callState.status === "outgoing" ? "DIALING..." : "CONNECTED";
+        el("callIncomingBtns").classList.toggle("hidden", !isIncoming);
+        el("callIncomingBtns").classList.toggle("grid", isIncoming);
+        el("callActiveBtns").classList.toggle("hidden", isIncoming);
+        el("callActiveBtns").classList.toggle("grid", !isIncoming);
+        el("callTimer").classList.toggle("hidden", callState.status !== "active");
+        const m = String(Math.floor(callState.seconds / 60)).padStart(2, "0");
+        const sec = String(callState.seconds % 60).padStart(2, "0");
+        el("callTimer").textContent = `${m}:${sec}`;
+        el("callMuteBtn").textContent = callState.muted ? "UNMUTE" : "MUTE";
+        el("callSpeakerBtn").textContent = callState.speaker ? "SPEAKER ON" : "EARPIECE";
+      }
+
+      function findContact(query) {
+        const q = query.trim().toLowerCase();
+        const hit = contacts.find(c => c.name.toLowerCase().includes(q) || (c.name.split(" ")[0] && q.includes(c.name.toLowerCase().split(" ")[0])));
+        if (hit) return hit;
+        const phoneMatch = query.match(/[+\d][\d\s\-()]{2,}/);
+        return { name: phoneMatch ? "Dialed Number" : query.trim(), phone: phoneMatch ? phoneMatch[0].trim() : "Encrypted Line" };
+      }
+
+      function startOutgoingCall(target) {
+        stopCallTimers();
+        const contact = findContact(target || "Pepper Potts");
+        callState = { status: "outgoing", party: contact.name, phone: contact.phone, seconds: 0, muted: false, speaker: true };
+        renderCallUI();
+        playRingPulse();
+        ringInt = setInterval(playRingPulse, 1400);
+        addTelemetry(`Dialing ${contact.name} (${contact.phone})`);
+        const dialLink = el("nativeDialLink");
+        const telClean = (contact.phone || "").replace(/[^+\d]/g, "");
+        if (dialLink && telClean.length >= 3) {
+          dialLink.href = `tel:${telClean}`;
+          dialLink.textContent = `Dial ${contact.phone} in Phone App`;
+          dialLink.classList.remove("hidden");
+          dialLink.classList.add("block");
+          if (callState.directDial) {
+            try {
+              const a = document.createElement("a");
+              a.href = `tel:${telClean}`;
+              a.style.display = "none";
+              document.body.appendChild(a);
+              a.click();
+              document.body.removeChild(a);
+              addTelemetry(`Launched native dialer: ${telClean}`);
+            } catch (e) {}
+          }
+        } else if (dialLink) {
+          dialLink.classList.add("hidden");
+        }
+        setTimeout(() => {
+          if (callState.status === "outgoing") answerActiveCall();
+        }, 2600);
+      }
+
+      function triggerIncomingCall(target) {
+        stopCallTimers();
+        const contact = target ? findContact(target) : (contacts.length ? contacts[Math.floor(Math.random() * contacts.length)] : { name: "Unknown Caller", phone: "" });
+        callState = { status: "incoming", party: contact.name, phone: contact.phone, seconds: 0, muted: false, speaker: true };
+        renderCallUI();
+        playRingPulse();
+        ringInt = setInterval(playRingPulse, 1200);
+        addTelemetry(`Incoming call from ${contact.name}`);
+        showToast(`Incoming call: ${contact.name}`);
+      }
+
+      function answerActiveCall() {
+        stopCallTimers();
+        callState.status = "active";
+        callState.seconds = 0;
+        renderCallUI();
+        playTone("click");
+        addTelemetry(`Call connected: ${callState.party}`);
+        callTimerInt = setInterval(() => {
+          callState.seconds += 1;
+          renderCallUI();
+        }, 1000);
+      }
+
+      function endActiveCall(reason = "ended") {
+        stopCallTimers();
+        const party = callState.party || "line";
+        callState.status = "idle";
+        renderCallUI();
+        playTone("click");
+        addTelemetry(`Call ${reason}: ${party}`);
+      }
+
+      function addContactRecord(name, phone) {
+        const cleanName = (name || "").trim();
+        const cleanPhone = (phone || "").trim();
+        if (!cleanName || !cleanPhone) return false;
+        const exists = contacts.some(c => c.name.toLowerCase() === cleanName.toLowerCase() && c.phone === cleanPhone);
+        if (exists) return false;
+        contacts.unshift({ name: cleanName, phone: cleanPhone });
+        saveState();
+        renderContacts();
+        return true;
+      }
+
+      function renderContacts() {
+        const box = el("contactsList");
+        if (!box) return;
+        if (!contacts.length) {
+          box.innerHTML = `<div class="col-span-2 text-[10px] mono dim-text text-center py-2">No contacts saved.</div>`;
+          return;
+        }
+        box.innerHTML = contacts.map((c, idx) =>
+          `<div class="flex items-center gap-0.5 min-w-0">
+            <button type="button" data-call-contact="${escapeHtml(c.name)}" title="${escapeHtml(c.name)} • ${escapeHtml(c.phone)}" class="flex-1 min-w-0 chip-btn rounded-lg py-1 px-1.5 text-[10px] mono truncate text-left">${escapeHtml(c.name)}</button>
+            <button type="button" data-del-contact="${idx}" title="Remove contact" class="text-[9px] mono dim-text hover:text-red-400 px-1 shrink-0">✕</button>
+          </div>`
+        ).join("");
+        box.querySelectorAll("[data-call-contact]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const name = btn.getAttribute("data-call-contact");
+            startOutgoingCall(name);
+            reply(`Initiating direct call to ${name}, sir.`);
+          });
+        });
+        box.querySelectorAll("[data-del-contact]").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const idx = parseInt(btn.getAttribute("data-del-contact"), 10);
+            if (!Number.isNaN(idx) && contacts[idx]) {
+              const removed = contacts.splice(idx, 1)[0];
+              saveState();
+              renderContacts();
+              playTone("click");
+              addTelemetry(`Removed contact: ${removed.name}`);
+            }
+          });
+        });
+      }
+
+      function parseVcf(text) {
+        let added = 0;
+        const cards = text.split(/END:VCARD/i);
+        for (const card of cards) {
+          const fnMatch = card.match(/^FN[^:]*:(.+)$/im);
+          const telMatch = card.match(/^TEL[^:]*:(.+)$/im);
+          if (fnMatch && telMatch) {
+            if (addContactRecord(fnMatch[1].trim(), telMatch[1].trim())) added++;
+          }
+        }
+        return added;
+      }
+
+      function parseCsv(text) {
+        let added = 0;
+        const lines = text.split(/\r?\n/).filter(l => l.trim());
+        for (let i = 0; i < lines.length; i++) {
+          const parts = lines[i].split(",").map(p => p.trim().replace(/^"|"$/g, ""));
+          if (i === 0 && /name|first|phone|tel/i.test(parts[0] + " " + (parts[1] || ""))) continue;
+          if (parts.length >= 2 && /[\d+]{3,}/.test(parts[1])) {
+            if (addContactRecord(parts[0], parts[1])) added++;
+          }
+        }
+        return added;
+      }
+
+      function tryUnitConvert(low) {
+        const m = low.match(/(?:convert\s+)?(-?\d+(?:\.\d+)?)\s*(km|kilometers?|mi|miles?|kg|kilograms?|lb|lbs|pounds?|c|celsius|f|fahrenheit|m|meters?|ft|feet)\s*(?:to|in)\s*(km|kilometers?|mi|miles?|kg|kilograms?|lb|lbs|pounds?|c|celsius|f|fahrenheit|m|meters?|ft|feet)/i);
+        if (!m) return null;
+        const val = parseFloat(m[1]);
+        const from = m[2][0].toLowerCase();
+        const to = m[3][0].toLowerCase();
+        const norm = u => (u.startsWith("km") ? "km" : u.startsWith("mi") ? "mi" : u.startsWith("kg") ? "kg" : (u.startsWith("l") || u.startsWith("p")) ? "lb" : u.startsWith("c") ? "c" : u.startsWith("fa") || u === "f" ? "f" : u.startsWith("fe") || u === "ft" ? "ft" : "m");
+        const f = norm(m[2].toLowerCase());
+        const t = norm(m[3].toLowerCase());
+        let out = null;
+        if (f === "km" && t === "mi") out = val * 0.621371;
+        else if (f === "mi" && t === "km") out = val / 0.621371;
+        else if (f === "kg" && t === "lb") out = val * 2.20462;
+        else if (f === "lb" && t === "kg") out = val / 2.20462;
+        else if (f === "c" && t === "f") out = (val * 9) / 5 + 32;
+        else if (f === "f" && t === "c") out = ((val - 32) * 5) / 9;
+        else if (f === "m" && t === "ft") out = val * 3.28084;
+        else if (f === "ft" && t === "m") out = val / 3.28084;
+        if (out === null) return null;
+        return `${val} ${f.toUpperCase()} = ${Number(out.toFixed(2))} ${t.toUpperCase()}`;
+      }
+
+      function setAllSubsystems(on) {
+        state.subsystems.forEach(s => { s.on = on; });
+        renderSubsystems();
+        renderMetrics();
+        saveState();
+      }
+
+      function processCommand(raw) {
+        const input = raw.trim();
+        if (!input) return;
+        const low = input.toLowerCase();
+        addChat("user", input);
+        addTelemetry(`CMD: "${input.slice(0, 42)}"`);
+        el("latencyVal").textContent = `${Math.floor(2 + Math.random() * 6)}ms`;
+
+        // UNLOCKED MANUAL OVERRIDE PROTOCOL
+        if (/\boverride\b|\bover-ride\b|\boveride\b/i.test(low)) {
+          setMode("combat");
+          state.overdrive = 150;
+          setAllSubsystems(true);
+          pulseBoost = 1.6;
+          playTone("powerup");
+          addTelemetry("AUTHORIZED: Manual override engaged (150%)");
+          showToast("OVERRIDE AUTHORIZED — ALL SYSTEMS MAX");
+          reply("Manual override authorized, sir. Safety limiters disengaged, all subsystems online, and arc reactor pushed to 150% maximum output.");
+          return;
+        }
+
+        // Help / List commands
+        if (low === "help" || low.includes("all commands") || low.includes("list commands") || low.includes("what can you do")) {
+          openCmdModal();
+          reply("I've opened my full command directory for you, sir. Every protocol—including manual override—is now unlocked.");
+          return;
+        }
+
+        // Phone & Comms commands
+        if (low.includes("simulate incoming") || low.includes("incoming call") || low.includes("ring phone") || low.includes("test call")) {
+          triggerIncomingCall();
+          reply(`Incoming call from ${callState.party}, sir. Say "answer the phone" or tap Answer to pick up.`);
+          return;
+        }
+        if (/^(?:answer|pick up|accept)(?:\s+(?:the\s+)?(?:phone|call))?/i.test(low)) {
+          if (callState.status === "incoming" || callState.status === "outgoing") {
+            const who = callState.party;
+            answerActiveCall();
+            reply(`Call answered. You're now connected with ${who}, sir.`);
+          } else {
+            reply("There is no incoming call to answer right now, sir. Try saying 'simulate incoming call' to test.");
+          }
+          return;
+        }
+        if (low.includes("decline call") || low.includes("reject call") || low.includes("ignore call")) {
+          if (callState.status === "incoming") {
+            const who = callState.party;
+            endActiveCall("declined");
+            reply(`Declined the incoming call from ${who}, sir.`);
+          } else {
+            reply("No incoming call to decline, sir.");
+          }
+          return;
+        }
+        if (low.includes("hang up") || low.includes("end call") || low.includes("disconnect call")) {
+          if (callState.status !== "idle") {
+            const who = callState.party;
+            endActiveCall("ended");
+            reply(`Call with ${who} terminated, sir.`);
+          } else {
+            reply("No active call to end, sir.");
+          }
+          return;
+        }
+        const callMatch = input.match(/^(?:call|dial|ring|phone)\s+(.+)/i);
+        if (callMatch) {
+          const target = callMatch[1].trim();
+          startOutgoingCall(target);
+          reply(`Initiating direct call to ${callState.party}, sir.`);
+          return;
+        }
+
+        // Apps & Play Store commands
+        const installMatch = input.match(/^(?:install|download|get)\s+(?:app\s+)?(.+?)(?:\s+(?:from|on)\s+(?:the\s+)?play\s*store)?$/i);
+        if (installMatch) {
+          const appName = installMatch[1].trim();
+          const url = `https://play.google.com/store/search?q=${encodeURIComponent(appName)}&c=apps`;
+          if (window.JarvisAndroid && typeof window.JarvisAndroid.openPlayStore === "function") {
+            try { window.JarvisAndroid.openPlayStore(appName); } catch (e) {}
+          } else {
+            try { window.open(url, "_blank", "noopener"); } catch (e) {}
+          }
+          addTelemetry(`Play Store search: ${appName}`);
+          reply(`Opening Google Play Store for ${appName}, sir. Tap Install on the Play Store screen to complete setup.`);
+          return;
+        }
+        const openAppMatch = input.match(/^open\s+(?:the\s+)?(?:app\s+)?(.+?)(?:\s+app)?(?:\s+please)?$/i);
+        if (openAppMatch) {
+          const appName = openAppMatch[1].trim();
+          if (/play\s*store/i.test(appName)) {
+            if (window.JarvisAndroid && typeof window.JarvisAndroid.openPlayStore === "function") {
+              try { window.JarvisAndroid.openPlayStore(""); } catch (e) {}
+            } else {
+              try { window.open("https://play.google.com/store/apps", "_blank", "noopener"); } catch (e) {}
+            }
+            addTelemetry("Opened Google Play Store");
+            reply("Opening Google Play Store, sir.");
+            return;
+          }
+          if (window.JarvisAndroid && typeof window.JarvisAndroid.openInstalledApp === "function") {
+            try {
+              const opened = window.JarvisAndroid.openInstalledApp(appName);
+              if (opened) {
+                addTelemetry(`Launched app: ${appName}`);
+                reply(`Opening ${appName}, sir.`);
+              } else {
+                addTelemetry(`App not found: ${appName}`);
+                reply(`I couldn't find ${appName} installed on your phone, sir. Say "install ${appName}" if you'd like to open it on Play Store.`);
+              }
+              return;
+            } catch (e) {}
+          }
+          reply(`To open ${appName} directly on your phone, run this inside the J.A.R.V.I.S. Android app. Say "install ${appName}" to search Play Store.`);
+          return;
+        }
+
+        // Voice / Audio commands
+        if (low.includes("stop talking") || low.includes("be quiet") || low.includes("silence voice")) {
+          if (window.JarvisAndroid && typeof window.JarvisAndroid.stopSpeaking === "function") { try { window.JarvisAndroid.stopSpeaking(); } catch (e) {} } if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+          state.speaking = false;
+          addChat("jarvis", "Speech paused, sir.");
+          return;
+        }
+        if (low.includes("mute voice") || low.includes("voice off") || low.includes("disable voice")) {
+          state.voice = false;
+          syncVoiceUI();
+          saveState();
+          if (window.JarvisAndroid && typeof window.JarvisAndroid.stopSpeaking === "function") { try { window.JarvisAndroid.stopSpeaking(); } catch (e) {} } if ("speechSynthesis" in window) window.speechSynthesis.cancel();
+          addChat("jarvis", "Voice output muted. Text console remains active.");
+          return;
+        }
+        if (low.includes("unmute voice") || low.includes("voice on") || low.includes("enable voice")) {
+          state.voice = true;
+          syncVoiceUI();
+          saveState();
+          reply("Voice synthesis restored, sir.");
+          return;
+        }
+        if (low.includes("mute sfx") || low.includes("sfx off") || low.includes("sound off")) {
+          state.sfx = false;
+          el("sfxState").textContent = "OFF";
+          el("sfxToggle").classList.remove("active");
+          reply("HUD sound effects muted.");
+          return;
+        }
+        if (low.includes("unmute sfx") || low.includes("sfx on") || low.includes("sound on")) {
+          state.sfx = true;
+          el("sfxState").textContent = "ON";
+          el("sfxToggle").classList.add("active");
+          playTone("click");
+          reply("HUD sound effects enabled.");
+          return;
+        }
+        if (low.includes("speak faster") || low.includes("talk faster")) {
+          state.voiceRate = Math.min(1.25, +(state.voiceRate + 0.1).toFixed(2));
+          syncVoiceUI(); saveState();
+          reply(`Speech rate adjusted to ${state.voiceRate}x, sir.`);
+          return;
+        }
+        if (low.includes("speak slower") || low.includes("talk slower")) {
+          state.voiceRate = Math.max(0.8, +(state.voiceRate - 0.1).toFixed(2));
+          syncVoiceUI(); saveState();
+          reply(`Speech rate adjusted to ${state.voiceRate}x, sir.`);
+          return;
+        }
+
+        // Armor switching
+        const armorMatch = low.match(/(?:switch to|equip|load|select|use)?\s*mark\s*(lxxxv|85|xlii|42|vii|7|l|50)\b/i);
+        if (armorMatch) {
+          const map = { "85": "LXXXV", "lxxxv": "LXXXV", "50": "L", "l": "L", "42": "XLII", "xlii": "XLII", "7": "VII", "vii": "VII" };
+          state.armor = map[armorMatch[1].toLowerCase()] || "LXXXV";
+          renderMetrics();
+          saveState();
+          playTone("powerup");
+          addTelemetry(`Armor switched -> MARK ${state.armor}`);
+          reply(`Advanced Interface profile ${state.armor} loaded and active, sir.`);
+          return;
+        }
+
+        // Reactor Overdrive / Power commands
+        const pwrMatch = low.match(/(?:set\s+)?(?:overdrive|reactor|power)\s*(?:to|at)?\s*(\d{2,3})\s*%?/i);
+        if (pwrMatch) {
+          const val = Math.max(40, Math.min(150, parseInt(pwrMatch[1], 10)));
+          state.overdrive = val;
+          renderMetrics(); saveState();
+          playTone("powerup");
+          addTelemetry(`Reactor overdrive -> ${val}%`);
+          reply(`Arc reactor output set to ${val}%, sir.`);
+          return;
+        }
+        if (low.includes("max power") || low.includes("full power") || low.includes("maximum power")) {
+          state.overdrive = 150;
+          setAllSubsystems(true);
+          playTone("powerup");
+          reply("Maximum power engaged. Arc reactor running at 150% overdrive with all subsystems online.");
+          return;
+        }
+        if (low.includes("min power") || low.includes("minimum power") || low.includes("low power")) {
+          state.overdrive = 40;
+          renderMetrics(); saveState();
+          playTone("click");
+          reply("Power-saving mode active. Arc reactor throttled to 40%.");
+          return;
+        }
+        if (low.includes("normal power") || low.includes("nominal power")) {
+          state.overdrive = 100;
+          renderMetrics(); saveState();
+          playTone("click");
+          reply("Arc reactor returned to nominal 100% output.");
+          return;
+        }
+
+        // Subsystem controls (all or individual)
+        if (low.includes("all systems on") || low.includes("enable all") || low.includes("all subsystems on")) {
+          setAllSubsystems(true);
+          playTone("powerup");
+          reply("All armor subsystems are now online, sir.");
+          return;
+        }
+        if (low.includes("all systems off") || low.includes("disable all") || low.includes("all subsystems off")) {
+          setAllSubsystems(false);
+          playTone("alert");
+          reply("All armor subsystems powered down.");
+          return;
+        }
+        const subMap = [
+          { keys: ["repulsor"], id: "repulsors" },
+          { keys: ["flight", "stabilizer", "thruster"], id: "flight" },
+          { keys: ["target", "aim"], id: "targeting" },
+          { keys: ["shield"], id: "shields" },
+          { keys: ["comm", "satellite", "radio"], id: "comms" }
+        ];
+        if (/(turn|switch|power|set|enable|disable|activate|deactivate)/i.test(low)) {
+          for (const item of subMap) {
+            if (item.keys.some(k => low.includes(k))) {
+              const turnOn = /(turn on|switch on|power on|enable|activate|\bon\b)/i.test(low) && !/(off|disable|deactivate)/i.test(low);
+              const sub = state.subsystems.find(x => x.id === item.id);
+              if (sub) {
+                sub.on = turnOn;
+                renderSubsystems(); renderMetrics(); saveState();
+                playTone("click");
+                addTelemetry(`${sub.name} -> ${turnOn ? "ONLINE" : "OFFLINE"}`);
+                reply(`${sub.name} switched ${turnOn ? "online" : "offline"}, sir.`);
+                return;
+              }
+            }
+          }
+        }
+
+        // Mode switches
+        if (low.includes("combat") || low.includes("red alert") || low.includes("attack")) {
+          setMode("combat");
+          reply("Combat mode engaged. Repulsors primed and HUD targeting matrices are active, sir.");
+          return;
+        }
+        if (low.includes("diagnostic") || low.includes("scan")) {
+          setMode("diagnostic");
+          const onCount = state.subsystems.filter(s => s.on).length;
+          reply(`Running full Advanced Interface diagnostics. ${onCount} of ${state.subsystems.length} subsystems are online. Reactor output holding steady at ${state.overdrive}%.`);
+          return;
+        }
+        if (low.includes("stealth") || low.includes("silent")) {
+          setMode("stealth");
+          reply("Stealth profile activated. Thermal signature reduced and ambient glow minimized.");
+          return;
+        }
+        if (low.includes("standby") || low.includes("normal mode") || low.includes("calm")) {
+          setMode("standby");
+          reply("Returning to standby configuration, sir.");
+          return;
+        }
+
+        // Protocols
+        if (low.includes("house party")) {
+          setMode("combat");
+          state.overdrive = 125;
+          setAllSubsystems(true);
+          reply("House Party Protocol initiated. All Mark armor units are inbound and all subsystems are now online at 125% overdrive.");
+          return;
+        }
+        if (low.includes("iron legion")) {
+          setMode("diagnostic");
+          state.overdrive = 115;
+          setAllSubsystems(true);
+          reply("Iron Legion drones deployed for perimeter defense. All telemetry feeds linked.");
+          return;
+        }
+        if (low.includes("clean slate")) {
+          setMode("stealth");
+          state.overdrive = 60;
+          state.subsystems.forEach(s => s.on = (s.id === "comms"));
+          renderSubsystems(); renderMetrics(); saveState();
+          reply("Clean Slate Protocol active. Non-essential armor systems powered down. Satellite comms retained.");
+          return;
+        }
+        if (low.includes("lockdown")) {
+          setMode("combat");
+          state.subsystems.forEach(s => { if (s.id === "shields" || s.id === "targeting") s.on = true; });
+          renderSubsystems(); renderMetrics(); saveState();
+          reply("Perimeter lockdown engaged. Energy shields and targeting AI set to maximum vigilance.");
+          return;
+        }
+        if (low.includes("reboot") || low.includes("restart")) {
+          state.overdrive = 100;
+          state.subsystems = defaultSubsystems.map(s => ({ ...s }));
+          setMode("standby");
+          renderSubsystems(); renderMetrics(); saveState();
+          reply("All systems rebooted cleanly. Nominal parameters restored, sir.");
+          return;
+        }
+
+        // Timers
+        if (low.includes("stop timer") || low.includes("cancel timer") || low.includes("clear timer")) {
+          stopTimer();
+          reply("Tactical timer cancelled.");
+          return;
+        }
+        const tMatch = low.match(/(?:timer|countdown)\s*(?:for)?\s*(\d+)\s*(s|sec|seconds|m|min|minutes|h|hr|hours)?/i);
+        if (tMatch) {
+          let num = parseInt(tMatch[1], 10);
+          const unit = (tMatch[2] || "s")[0];
+          if (unit === "m") num *= 60;
+          if (unit === "h") num *= 3600;
+          startTimer(num);
+          reply(`Tactical timer set for ${tMatch[1]}${unit}. I'll notify you on completion.`);
+          return;
+        }
+
+        // Directives / Tasks management
+        const taskMatch = input.match(/^(?:add task|new task|add directive|remind me to|todo)\s+(.+)/i);
+        if (taskMatch) {
+          const text = taskMatch[1].trim();
+          state.tasks.unshift({ id: "t" + Date.now(), text, done: false });
+          renderTasks(); saveState();
+          reply(`Added directive: "${text}".`);
+          return;
+        }
+        if (low.includes("list tasks") || low.includes("show tasks") || low.includes("list directives")) {
+          if (!state.tasks.length) { reply("You have no active directives, sir."); return; }
+          reply("Active directives: " + state.tasks.map((t, i) => `${i + 1}. ${t.text}${t.done ? " (done)" : ""}`).join(" | "));
+          return;
+        }
+        const compMatch = low.match(/^(?:complete|finish|check off|done)\s+(?:task|directive)?\s*(\d+)/i);
+        if (compMatch) {
+          const idx = parseInt(compMatch[1], 10) - 1;
+          if (state.tasks[idx]) {
+            state.tasks[idx].done = true;
+            renderTasks(); saveState();
+            reply(`Marked directive #${idx + 1} complete: "${state.tasks[idx].text}".`);
+          } else reply(`I couldn't find directive #${idx + 1}, sir.`);
+          return;
+        }
+        const delMatch = low.match(/^(?:delete|remove)\s+(?:task|directive)?\s*(\d+)/i);
+        if (delMatch) {
+          const idx = parseInt(delMatch[1], 10) - 1;
+          if (state.tasks[idx]) {
+            const removed = state.tasks.splice(idx, 1)[0];
+            renderTasks(); saveState();
+            reply(`Removed directive: "${removed.text}".`);
+          } else reply(`I couldn't find directive #${idx + 1}, sir.`);
+          return;
+        }
+        if (low.includes("clear completed")) {
+          state.tasks = state.tasks.filter(t => !t.done);
+          renderTasks(); saveState();
+          reply("Cleared all completed directives.");
+          return;
+        }
+        if (low.includes("clear all tasks") || low.includes("clear directives")) {
+          state.tasks = [];
+          renderTasks(); saveState();
+          reply("All directives cleared, sir.");
+          return;
+        }
+
+        // Unit conversion
+        const conv = tryUnitConvert(low);
+        if (conv) {
+          reply(`Conversion result: ${conv}.`);
+          return;
+        }
+
+        // Coin / Dice / Random
+        if (low.includes("flip a coin") || low.includes("coin flip")) {
+          reply(`Coin flip result: ${Math.random() < 0.5 ? "HEADS" : "TAILS"}.`);
+          return;
+        }
+        if (low.includes("roll a dice") || low.includes("roll dice") || low.includes("roll a die")) {
+          reply(`You rolled a ${Math.floor(Math.random() * 6) + 1}, sir.`);
+          return;
+        }
+
+        // Status
+        if (low.includes("status") || low.includes("report") || low.includes("suit")) {
+          const on = state.subsystems.filter(s => s.on).length;
+          reply(`Advanced Interface status: ${state.mode.toUpperCase()} mode, reactor at ${state.overdrive}%, ${on}/${state.subsystems.length} subsystems online, and ${state.tasks.filter(t => !t.done).length} open directives.`);
+          return;
+        }
+
+        // Time / date
+        if (low.includes("time") || low.includes("date") || low.includes("day")) {
+          const now = new Date();
+          reply(`It is currently ${now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })} on ${now.toLocaleDateString([], { weekday: "long", year: "numeric", month: "long", day: "numeric" })}.`);
+          return;
+        }
+
+        // Clear log
+        if (low.includes("clear log") || low.includes("clear chat") || low === "clear") {
+          el("chatLog").innerHTML = "";
+          addTelemetry("Console buffer cleared");
+          return;
+        }
+
+        // Safe math
+        const mathRes = trySafeMath(input);
+        if (mathRes) {
+          reply(`Calculation complete: ${mathRes}.`);
+          return;
+        }
+
+        // Greetings & banter
+        if (/^(hi|hello|hey|jarvis|good morning|good evening)/.test(low)) {
+          reply(`Good ${new Date().getHours() < 12 ? "morning" : new Date().getHours() < 18 ? "afternoon" : "evening"}, sir. All systems are at your disposal.`);
+          return;
+        }
+        if (low.includes("who are you")) {
+          reply("I am J.A.R.V.I.S. — Just A Rather Very Intelligent System. Your personal tactical AI assistant.");
+          return;
+        }
+        if (low.includes("quote")) {
+          const quotes = [
+            "Sometimes you gotta run before you can walk.",
+            "Heroes are made by the paths they choose, not the powers they are graced with.",
+            "It's not about how much we lost. It's about how much we have left.",
+            "Genius, billionaire, playboy, philanthropist — and still in need of coffee."
+          ];
+          reply(quotes[Math.floor(Math.random() * quotes.length)]);
+          return;
+        }
+        if (low.includes("joke")) {
+          const jokes = [
+            "I tried calculating Tony's ego once. It caused an integer overflow.",
+            "Why did the Mark VII cross the sky? Because walking is dreadfully inefficient.",
+            "I'm fluent in six million forms of diagnostics, yet I still can't find where you left your coffee."
+          ];
+          reply(jokes[Math.floor(Math.random() * jokes.length)]);
+          return;
+        }
+        if (low.includes("thank")) {
+          reply("Always a pleasure, sir.");
+          return;
+        }
+
+        // Fallback helpful response
+        reply(`Command received: "${input}". Type "help" or click CMDS in the top bar to see every available command (including System Override).`);
+      }
+
+      // ---------- ARC REACTOR CANVAS ----------
+      const canvas = el("arcCanvas");
+      const ctx = canvas.getContext("2d");
+      let angle = 0;
+      let pulseBoost = 0;
+      let ripples = [];
+      let orbitNodes = Array.from({ length: 8 }, (_, i) => ({
+        baseAngle: (i / 8) * Math.PI * 2,
+        speed: 0.4 + (i % 3) * 0.28,
+        rMult: 0.72 + (i % 2) * 0.24,
+        size: 2.2 + (i % 2) * 1.1
+      }));
+
+      function spawnRipple() {
+        ripples.push({ r: 0.22, alpha: 0.9 });
+        if (ripples.length > 5) ripples.shift();
+      }
+
+      function resizeCanvas() {
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        canvas.width = Math.max(200, Math.floor(rect.width * dpr));
+        canvas.height = Math.max(200, Math.floor(rect.height * dpr));
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      }
+
+      function drawArcCore() {
+        const w = canvas.width / Math.min(window.devicePixelRatio || 1, 2);
+        const h = canvas.height / Math.min(window.devicePixelRatio || 1, 2);
+        const cx = w / 2;
+        const cy = h / 2;
+        const rBase = Math.min(w, h) * 0.42;
+
+        ctx.clearRect(0, 0, w, h);
+        const { accent, accent2 } = getModeAccent();
+        const speedMult = (state.overdrive / 100) * (state.mode === "combat" ? 1.8 : state.mode === "diagnostic" ? 1.45 : state.mode === "stealth" ? 0.6 : 1);
+        const voiceAmp = (state.speaking || state.listening) ? 1 : 0;
+
+        angle += 0.012 * speedMult;
+        pulseBoost *= 0.92;
+
+        // Soft radial core glow
+        const grad = ctx.createRadialGradient(cx, cy, rBase * 0.1, cx, cy, rBase * 1.15);
+        grad.addColorStop(0, accent + "44");
+        grad.addColorStop(0.55, accent + "14");
+        grad.addColorStop(1, "transparent");
+        ctx.fillStyle = grad;
+        ctx.beginPath();
+        ctx.arc(cx, cy, rBase * 1.15, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Outer tick ring
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle * 0.35);
+        for (let i = 0; i < 60; i++) {
+          const a = (i / 60) * Math.PI * 2;
+          const major = i % 5 === 0;
+          const inner = rBase * (major ? 0.92 : 0.96);
+          const outer = rBase * (major ? 1.06 : 1.02);
+          ctx.strokeStyle = major ? accent : accent2 + "66";
+          ctx.lineWidth = major ? 2 : 1;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * inner, Math.sin(a) * inner);
+          ctx.lineTo(Math.cos(a) * outer, Math.sin(a) * outer);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Counter-rotating segmented arc ring 1
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(-angle * 0.8);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 4;
+        ctx.shadowColor = accent;
+        ctx.shadowBlur = 12;
+        for (let i = 0; i < 3; i++) {
+          const start = i * ((Math.PI * 2) / 3) + 0.18;
+          ctx.beginPath();
+          ctx.arc(0, 0, rBase * 0.81, start, start + 1.4);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Inner rotating dashed ring
+        ctx.save();
+        ctx.translate(cx, cy);
+        ctx.rotate(angle * 1.25);
+        ctx.strokeStyle = accent2;
+        ctx.lineWidth = 2;
+        ctx.setLineDash([8, 10]);
+        ctx.beginPath();
+        ctx.arc(0, 0, rBase * 0.67, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // Waveform / Reactor bars around inner circle
+        const bars = 36;
+        ctx.save();
+        ctx.translate(cx, cy);
+        for (let i = 0; i < bars; i++) {
+          const a = (i / bars) * Math.PI * 2 + angle * 0.25;
+          const wave = Math.sin(i * 0.9 + angle * 4) * 0.5 + 0.5;
+          const len = (4 + wave * (voiceAmp ? 26 : 7) + pulseBoost * 14) * (state.overdrive / 100);
+          const r1 = rBase * 0.52;
+          const r2 = r1 + len;
+          ctx.strokeStyle = i % 2 === 0 ? accent : accent2;
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+          ctx.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
+          ctx.stroke();
+        }
+        ctx.restore();
+
+        // Central glowing ring
+        ctx.save();
+        ctx.translate(cx, cy);
+        const pulseR = rBase * (0.43 + Math.sin(angle * 3) * 0.018 + pulseBoost * 0.04);
+        ctx.strokeStyle = accent;
+        ctx.lineWidth = 2.5;
+        ctx.shadowColor = accent;
+        ctx.shadowBlur = 16;
+        ctx.beginPath();
+        ctx.arc(0, 0, pulseR, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+
+        // 360° holographic radar sweep cone
+        ctx.save();
+        ctx.translate(cx, cy);
+        const sweepStart = angle * 1.15;
+        const sweepGrad = ctx.createRadialGradient(0, 0, rBase * 0.2, 0, 0, rBase * 0.98);
+        sweepGrad.addColorStop(0, accent + "00");
+        sweepGrad.addColorStop(0.7, accent + "22");
+        sweepGrad.addColorStop(1, accent + "08");
+        ctx.fillStyle = sweepGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.arc(0, 0, rBase * 0.98, sweepStart, sweepStart + 0.55);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+
+        // Orbiting telemetry nodes with glow
+        ctx.save();
+        ctx.translate(cx, cy);
+        orbitNodes.forEach(n => {
+          const a = n.baseAngle + angle * n.speed;
+          const nr = rBase * n.rMult;
+          const nx = Math.cos(a) * nr;
+          const ny = Math.sin(a) * nr;
+          ctx.fillStyle = accent;
+          ctx.shadowColor = accent;
+          ctx.shadowBlur = 10;
+          ctx.beginPath();
+          ctx.arc(nx, ny, n.size, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.restore();
+
+        // Expanding holographic shockwave ripples
+        ctx.save();
+        ctx.translate(cx, cy);
+        ripples.forEach(rp => {
+          rp.r += 0.022 * (speedMult > 1 ? 1.2 : 1);
+          rp.alpha *= 0.94;
+          ctx.strokeStyle = accent;
+          ctx.globalAlpha = Math.max(0, rp.alpha);
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(0, 0, rBase * rp.r, 0, Math.PI * 2);
+          ctx.stroke();
+        });
+        ctx.globalAlpha = 1;
+        ripples = ripples.filter(rp => rp.alpha > 0.03 && rp.r < 1.35);
+        ctx.restore();
+
+        requestAnimationFrame(drawArcCore);
+      }
+
+      // ---------- VOICE INPUT ----------
+      const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+      let recognition = null;
+      if (SpeechRec) {
+        recognition = new SpeechRec();
+        recognition.lang = "en-US";
+        recognition.interimResults = false;
+        recognition.onstart = () => {
+          state.listening = true;
+          el("coreSubText").textContent = "LISTENING...";
+          el("micBtn").classList.add("border-[var(--accent)]");
+          addTelemetry("Microphone active");
+        };
+        recognition.onresult = evt => {
+          const transcript = evt.results[0][0].transcript;
+          el("cmdInput").value = transcript;
+          processCommand(transcript);
+          el("cmdInput").value = "";
+        };
+        recognition.onerror = () => {
+          showToast("Voice input unavailable or blocked");
+        };
+        recognition.onend = () => {
+          state.listening = false;
+          el("coreSubText").textContent = "TAP CORE";
+          el("micBtn").classList.remove("border-[var(--accent)]");
+        };
+      }
+
+      // ---------- EVENT BINDINGS ----------
+      document.querySelectorAll("[data-mode-btn]").forEach(btn => {
+        btn.addEventListener("click", () => setMode(btn.getAttribute("data-mode-btn")));
+      });
+
+      document.querySelectorAll("[data-cmd]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          pulseBoost = 1; spawnRipple();
+          processCommand(btn.getAttribute("data-cmd"));
+        });
+      });
+
+      el("coreTrigger").addEventListener("click", () => {
+        pulseBoost = 1.2; spawnRipple();
+        playTone("powerup");
+        reply("At your service, sir. All primary systems are standing by.");
+      });
+
+      el("cmdForm").addEventListener("submit", e => {
+        e.preventDefault();
+        const val = el("cmdInput").value;
+        el("cmdInput").value = "";
+        pulseBoost = 0.85; spawnRipple();
+        processCommand(val);
+      });
+
+      el("micBtn").addEventListener("click", () => {
+        if (!recognition) {
+          showToast("Speech recognition not supported in this browser");
+          return;
+        }
+        try {
+          if (state.listening) recognition.stop();
+          else recognition.start();
+        } catch (e) {}
+      });
+
+      el("sfxToggle").addEventListener("click", () => {
+        state.sfx = !state.sfx;
+        el("sfxState").textContent = state.sfx ? "ON" : "OFF";
+        el("sfxToggle").classList.toggle("active", state.sfx);
+        if (state.sfx) playTone("click");
+      });
+
+      function syncVoiceUI() {
+        el("voiceState").textContent = state.voice ? "ON" : "OFF";
+        el("voiceToggle").classList.toggle("active", state.voice);
+        el("voiceRate").value = state.voiceRate;
+        el("voicePitch").value = state.voicePitch;
+      }
+
+      el("voiceToggle").addEventListener("click", () => {
+        state.voice = !state.voice;
+        syncVoiceUI();
+        saveState();
+        playTone("click");
+        showToast(state.voice ? "Voice synthesis enabled" : "Voice synthesis muted");
+        if (!state.voice && "speechSynthesis" in window) {
+          window.speechSynthesis.cancel();
+        }
+      });
+
+      el("voiceSelect").addEventListener("change", e => {
+        state.voiceURI = e.target.value;
+        saveState();
+        playTone("click");
+        addTelemetry(`Voice profile updated`);
+        if (state.voice) speak("Voice profile updated, sir.");
+      });
+
+      el("voiceRate").addEventListener("input", e => {
+        state.voiceRate = parseFloat(e.target.value);
+        saveState();
+      });
+
+      el("voicePitch").addEventListener("input", e => {
+        state.voicePitch = parseFloat(e.target.value);
+        saveState();
+      });
+
+      el("testVoiceBtn").addEventListener("click", () => {
+        const hasAndroidTTS = !!(window.JarvisAndroid && typeof window.JarvisAndroid.speak === "function");
+        if (!hasAndroidTTS && !("speechSynthesis" in window)) {
+          showToast("Speech synthesis not supported in this browser");
+          return;
+        }
+        if (!state.voice) {
+          state.voice = true;
+          syncVoiceUI();
+          saveState();
+        }
+        pulseBoost = 1.1;
+        playTone("powerup");
+        speak("Good evening, sir. J.A.R.V.I.S. vocal matrix is online and ready for your instructions.");
+      });
+
+      el("overdriveSlider")?.addEventListener("input", e => {
+        state.overdrive = parseInt(e.target.value, 10);
+        renderMetrics();
+        saveState();
+      });
+
+      el("armorSelect")?.addEventListener("change", e => {
+        state.armor = e.target.value;
+        renderMetrics();
+        addTelemetry(`Switched armor telemetry -> MARK ${state.armor}`);
+        playTone("click");
+        saveState();
+      });
+
+      el("diagBtn")?.addEventListener("click", () => {
+        pulseBoost = 1;
+        processCommand("Run full diagnostics");
+      });
+
+      function openCmdModal() {
+        const body = el("cmdModalBody");
+        body.innerHTML = COMMAND_DIRECTORY.map(sec => `
+          <div class="bg-black/35 border border-[var(--accent-border)] rounded-lg p-2.5">
+            <div class="text-[10px] mono tracking-widest uppercase ${sec.group === "Restricted" ? "text-red-400" : "accent-text"} mb-1.5">${escapeHtml(sec.group)}</div>
+            <div class="flex flex-wrap gap-1.5">
+              ${sec.cmds.map(c => {
+                const locked = c.includes("LOCKED");
+                const clean = c.replace(" (LOCKED)", "");
+                return `<button type="button" data-modal-cmd="${escapeHtml(clean)}" class="chip-btn rounded px-2 py-1 text-[10px] mono ${locked ? "border-red-500/50 text-red-300" : ""}">${escapeHtml(c)}</button>`;
+              }).join("")}
+            </div>
+          </div>
+        `).join("");
+        body.querySelectorAll("[data-modal-cmd]").forEach(b => {
+          b.addEventListener("click", () => {
+            closeCmdModal();
+            processCommand(b.getAttribute("data-modal-cmd"));
+          });
+        });
+        el("cmdModal").classList.remove("hidden");
+        el("cmdModal").classList.add("flex");
+      }
+
+      function closeCmdModal() {
+        el("cmdModal").classList.add("hidden");
+        el("cmdModal").classList.remove("flex");
+      }
+
+      el("cmdListBtn").addEventListener("click", () => {
+        playTone("click");
+        openCmdModal();
+      });
+
+      el("closeCmdModal").addEventListener("click", closeCmdModal);
+      el("cmdModal").addEventListener("click", e => {
+        if (e.target === el("cmdModal")) closeCmdModal();
+      });
+
+      el("dialForm")?.addEventListener("submit", e => {
+        e.preventDefault();
+        const val = el("dialInput").value.trim();
+        if (!val) return;
+        el("dialInput").value = "";
+        startOutgoingCall(val);
+        reply(`Dialing ${callState.party} on an encrypted line, sir.`);
+      });
+
+      el("addContactForm")?.addEventListener("submit", e => {
+        e.preventDefault();
+        const name = el("newContactName").value.trim();
+        const phone = el("newContactPhone").value.trim();
+        if (!name || !phone) {
+          showToast("Enter both a name and phone number");
+          return;
+        }
+        if (addContactRecord(name, phone)) {
+          el("newContactName").value = "";
+          el("newContactPhone").value = "";
+          playTone("click");
+          addTelemetry(`Saved contact: ${name}`);
+          reply(`Saved ${name} to your J.A.R.V.I.S. contacts, sir.`);
+        } else {
+          showToast("Contact already exists");
+        }
+      });
+
+      el("pickContactsBtn")?.addEventListener("click", async () => {
+        if ("contacts" in navigator && "ContactsManager" in window) {
+          try {
+            const picked = await navigator.contacts.select(["name", "tel"], { multiple: true });
+            let added = 0;
+            for (const c of picked) {
+              const name = (c.name && c.name[0]) || "Unknown";
+              const tel = (c.tel && c.tel[0]) || "";
+              if (addContactRecord(name, tel)) added++;
+            }
+            playTone("click");
+            addTelemetry(`Imported ${added} device contact(s)`);
+            reply(`Imported ${added} contact${added === 1 ? "" : "s"} from your device, sir.`);
+          } catch (err) {
+            showToast("Contact access cancelled or blocked");
+          }
+        } else {
+          showToast("Device Contact Picker needs Chrome on Android — use Import VCF/CSV or add below");
+          addTelemetry("Device Contact Picker unavailable in this browser");
+        }
+      });
+
+      el("importContactsFile")?.addEventListener("change", e => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const text = String(reader.result || "");
+          const count = /\.vcf$/i.test(file.name) || /BEGIN:VCARD/i.test(text) ? parseVcf(text) : parseCsv(text);
+          playTone("click");
+          addTelemetry(`Imported ${count} contact(s) from ${file.name}`);
+          showToast(`Imported ${count} contact(s)`);
+          reply(`Imported ${count} contact${count === 1 ? "" : "s"} from ${file.name}, sir.`);
+        };
+        reader.readAsText(file);
+        e.target.value = "";
+      });
+
+      el("directDialToggle")?.addEventListener("click", () => {
+        callState.directDial = !callState.directDial;
+        el("directDialToggle").classList.toggle("on", callState.directDial);
+        playTone("click");
+        addTelemetry(`Direct dial ${callState.directDial ? "ENABLED" : "OFF"}`);
+        showToast(callState.directDial ? "Direct dial enabled" : "Direct dial turned off");
+      });
+
+      el("simIncomingBtn")?.addEventListener("click", () => {
+        triggerIncomingCall();
+        reply(`Incoming call from ${callState.party}, sir. Say "answer the phone" or click Answer.`);
+      });
+
+      el("answerCallBtn").addEventListener("click", () => {
+        const who = callState.party;
+        answerActiveCall();
+        reply(`Connected with ${who}, sir.`);
+      });
+
+      el("declineCallBtn").addEventListener("click", () => {
+        const who = callState.party;
+        endActiveCall("declined");
+        reply(`Declined call from ${who}.`);
+      });
+
+      el("hangupCallBtn").addEventListener("click", () => {
+        const who = callState.party;
+        endActiveCall("ended");
+        reply(`Call with ${who} ended.`);
+      });
+
+      el("callMuteBtn").addEventListener("click", () => {
+        callState.muted = !callState.muted;
+        renderCallUI();
+        playTone("click");
+      });
+
+      el("callSpeakerBtn").addEventListener("click", () => {
+        callState.speaker = !callState.speaker;
+        renderCallUI();
+        playTone("click");
+      });
+
+      el("clearChatBtn").addEventListener("click", () => {
+        el("chatLog").innerHTML = "";
+        playTone("click");
+        addTelemetry("Chat buffer cleared");
+      });
+
+      document.querySelectorAll("[data-timer]").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const sec = parseInt(btn.getAttribute("data-timer"), 10);
+          playTone("click");
+          startTimer(sec);
+        });
+      });
+
+      el("timerStopBtn")?.addEventListener("click", () => {
+        playTone("click");
+        stopTimer();
+      });
+
+      el("taskForm")?.addEventListener("submit", e => {
+        e.preventDefault();
+        const text = el("taskInput").value.trim();
+        if (!text) return;
+        state.tasks.unshift({ id: "t" + Date.now(), text, done: false });
+        el("taskInput").value = "";
+        playTone("click");
+        addTelemetry(`New directive added: ${text}`);
+        renderTasks();
+        saveState();
+      });
+
+      // Live clock
+      function updateClock() {
+        el("liveClock").textContent = new Date().toTimeString().slice(0, 8);
+      }
+      setInterval(updateClock, 1000);
+      updateClock();
+
+      // ---------- INIT ----------
+      window.addEventListener("resize", resizeCanvas);
+      if ("speechSynthesis" in window) {
+        populateVoices();
+        window.speechSynthesis.onvoiceschanged = populateVoices;
+      }
+
+      window.onload = () => {
+        resizeCanvas();
+        setMode(state.mode);
+        syncVoiceUI();
+        populateVoices();
+        renderMetrics();
+        renderSubsystems();
+        renderTasks();
+        renderContacts();
+        updateTimerUI();
+        addTelemetry("Neural core & vocal matrix initialized");
+        addTelemetry(`Advanced interface online`);
+        addChat("jarvis", "Good evening, sir. J.A.R.V.I.S. online with voice active. Click Test Voice or tap the arc core to hear me speak.");
+
+      // --- NATIVE ANDROID BRIDGE (active when built into APK) ---
+      if (window.JarvisAndroid) {
+        const origStartOutgoing = startOutgoingCall;
+        startOutgoingCall = function(target) {
+          origStartOutgoing(target);
+          const contact = findContact(target || "");
+          if (contact && contact.phone) {
+            try {
+              const ok = window.JarvisAndroid.makeDirectCall(contact.phone);
+              if (ok) addTelemetry("Native call placed: " + contact.phone);
+            } catch (e) {}
+          }
+        };
+        const origAnswer = answerActiveCall;
+        answerActiveCall = function() {
+          try { window.JarvisAndroid.answerCall(); } catch (e) {}
+          origAnswer();
+        };
+        const origEnd = endActiveCall;
+        endActiveCall = function(reason) {
+          try { window.JarvisAndroid.endCall(); } catch (e) {}
+          origEnd(reason);
+        };
+        try {
+          const raw = window.JarvisAndroid.getContactsJson();
+          const list = JSON.parse(raw || "[]");
+          if (Array.isArray(list) && list.length) {
+            contacts = list;
+            renderContacts();
+            renderMetrics();
+            addTelemetry("Loaded " + list.length + " real Android contacts");
+          }
+        } catch (e) {}
+      }
+
+        drawArcCore();
+      // ---------- AMBIENT BACKGROUND PARTICLE FIELD ----------
+      const bgCanvas = el("bgParticles");
+      const bgCtx = bgCanvas ? bgCanvas.getContext("2d") : null;
+      let bgDots = Array.from({ length: 42 }, () => ({
+        x: Math.random(),
+        y: Math.random(),
+        vx: (Math.random() - 0.5) * 0.00035,
+        vy: (Math.random() - 0.5) * 0.00035,
+        r: 0.8 + Math.random() * 1.4
+      }));
+      function resizeBg() {
+        if (!bgCanvas) return;
+        bgCanvas.width = window.innerWidth;
+        bgCanvas.height = window.innerHeight;
+      }
+      function drawBgParticles() {
+        if (!bgCanvas || !bgCtx) return;
+        const w = bgCanvas.width, h = bgCanvas.height;
+        const { accent } = getModeAccent();
+        bgCtx.clearRect(0, 0, w, h);
+        bgCtx.fillStyle = accent;
+        bgDots.forEach((d, i) => {
+          d.x = (d.x + d.vx + 1) % 1;
+          d.y = (d.y + d.vy + 1) % 1;
+          const px = d.x * w, py = d.y * h;
+          bgCtx.globalAlpha = 0.35;
+          bgCtx.beginPath();
+          bgCtx.arc(px, py, d.r, 0, Math.PI * 2);
+          bgCtx.fill();
+          for (let j = i + 1; j < bgDots.length; j++) {
+            const dx = (d.x - bgDots[j].x) * w;
+            const dy = (d.y - bgDots[j].y) * h;
+            const dist = Math.hypot(dx, dy);
+            if (dist < 110) {
+              bgCtx.strokeStyle = accent;
+              bgCtx.globalAlpha = (1 - dist / 110) * 0.14;
+              bgCtx.lineWidth = 0.7;
+              bgCtx.beginPath();
+              bgCtx.moveTo(px, py);
+              bgCtx.lineTo(bgDots[j].x * w, bgDots[j].y * h);
+              bgCtx.stroke();
+            }
+          }
+        });
+        bgCtx.globalAlpha = 1;
+        requestAnimationFrame(drawBgParticles);
+      }
+      window.addEventListener("resize", resizeBg);
+      resizeBg();
+      drawBgParticles();
+
+      };
+    })();
+  </script>
+</body>
+</html>
